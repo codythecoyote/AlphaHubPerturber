@@ -1,0 +1,34 @@
+# Local configuration and external resources
+config.yaml
+resources/
+*.RData
+*.rdata
+*.bed
+*.bed.gz
+*.fa
+*.fasta
+*.fai
+*.gtf
+*.gtf.gz
+
+# Checkpoints and generated results
+checkpoints/
+results/
+reproductions/
+
+# Python, R, notebooks, and editors
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.Rhistory
+.RData
+*.swp
+*.swo
+*~
+
+# Runtime files
+*.log
+*.lock
+slurm-*.out
+.DS_Store

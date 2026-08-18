@@ -1,0 +1,95 @@
+# AlphaHubPerturber configuration for the Syidan lab cluster.
+#
+# Normal use requires changing configuration values only, never Python or R code.
+# The reference genome, GENCODE annotation, and AlphaGenome checkpoint below are
+# already wired to the shared /storage2 resources. Copy this file to config.yaml
+# before running; config.yaml is intentionally ignored by Git.
+#
+# Coordinate conventions are asserted at runtime -- do not change them silently.
+
+data:
+  # CHANGE THIS PATH to analyze another compatible hub dataset.
+  # The RData must contain a GRanges object named
+  # `enhancer_synergy_binsets_annotated`. Each row is one hub member and must
+  # carry: chid, bid, name, cardinality, confidence, category, and the two
+  # replicate est/fdr metadata fields documented in README.md. Category values
+  # must include `Synergistic`; coordinates are converted to hg38 0-based,
+  # half-open intervals during export.
+  annotation_rdata: /home/wg-cpeng/Hub_perturb/Human_GM12878_porechip_reps.chr0.chromunity.results.annotation.RData
+  max_span_bp: 800000
+
+genome:
+  # Shared cluster references. Change only when intentionally using equivalent
+  # hg38/GENCODE resources and keep assembly/coord_base consistent.
+  fasta: /storage2/fs1/syidan/Active/scooby_test/hub_perturb_resources/hg38/GRCh38.p13.genome.fa
+  gtf: /storage2/fs1/syidan/Active/scooby_test/hub_perturb_resources/hg38/gencode.v46.annotation.gtf.gz
+  assembly: hg38
+  coord_base: 0                 # 0-based, half-open [start, end)
+  biotypes: [protein_coding, lncRNA]
+
+  # OPTIONAL, AND NOT AN INPUT.
+  # Perturbation units are discovered from the model itself (03 + 04), not from
+  # open chromatin. If a peak file is given, 03 and 04 report how often the
+  # model's own answer lands in a peak -- an independent check that the method
+  # works. Leave it null and the whole pipeline still runs.
+  atac_bed: null
+
+model:
+  # Shared local all_folds checkpoint; no model download is needed on this cluster.
+  checkpoint: /storage2/fs1/syidan/Active/alphagenome_research/huggingface/hub/models--google--alphagenome-all-folds/snapshots/a8f293a76ee73d5b57f3bf2ae146510589fcf187
+  version: all_folds
+  seq_len: 1048576              # 1 Mb
+  ontology: "EFO:0002784"       # GM12878 -- assert it exists in the model metadata
+  organism: HOMO_SAPIENS
+
+readout:
+  rna_track: RNA_SEQ
+  rna_assay: total RNA-seq      # select + or - from the target gene strand
+  contact_track: CONTACT_MAPS
+  contact_bin: 2048             # hard limit on structural resolution
+  tf_track: CHIP_TF
+  eps: 1.0                      # log2(x + eps)
+  # Null model for epistasis. "log" = multiplicative null, "linear" = additive null.
+  # Stage A derives and reports both from one set of raw predictions.
+  "null": log
+
+assign:                         # step 02: which gene does the hub regulate
+  n_shuffle: 5
+  min_wt_log2_expr: 3.0         # filter 1: a gene predicted off cannot drop
+  min_delta: 0.2                # filter 2: minimum reproducible hub-wide drop
+  response_sd_mult: 3.0         # also require the drop to exceed candidate-specific noise
+  min_margin: 0.5               # filter 3: winner must beat the same-bin runner-up
+  promoter_diagnostic_min_delta: 0.3
+  promoter_diagnostic_sd_mult: 3.0
+
+units:                          # steps 03 + 04: discovering perturbation units
+  # -- 03 tile screen --
+  tile_size: 1000               # 500 for finer screening, at 2x the cost
+  n_shuffle_screen: 5
+  screen_sd_mult: 3.0           # active if drop > 3x the shuffle noise floor
+  screen_min_delta: 0.1         # absolute floor, so a zero noise floor cannot pass everything
+
+  # -- 04 attribution --
+  attribution_method: grad      # required pilot method: one JAX backward pass
+  mad_mult: 4.0                 # peak threshold = median + 4*MAD over the tile
+  min_width: 8                  # bp; below this it is not a motif
+  merge_gap: 10                 # bp; merge attribution peaks closer than this
+  max_median_width: 40          # pause if the proposed-unit distribution is broader
+
+  # -- 04 confirmation: attribution proposes, perturbation disposes --
+  n_shuffle_confirm: 10
+  confirm_sd_mult: 3.0
+  confirm_min_delta: 0.15
+  min_tf_drop: 0.3              # below this, no TF track really responded -> flag
+
+run:
+  n_shuffle: 10                 # Stage A: 3 to explore, 10 for real, 20 final
+  seed: 42
+  # Change this to keep independent datasets or analyses in separate directories.
+  out_dir: results/my-hub-runs
+
+pilot:
+  min_confirmed_enhancer_bins: 2  # active in step 03, then confirmed in step 04
+  promoter_width: 1000          # fixed step-02 diagnostic; hard promoter gate is in step 03
+  control_shift: 200
+  n_distance_controls: 5
